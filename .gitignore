@@ -7,6 +7,7 @@
 *.dll
 *.so
 *.dylib
+/bitcoin-pq-exposure
 
 # Test binary, built with `go test -c`
 *.test
@@ -28,6 +29,13 @@ go.work.sum
 
 # env file
 .env
+
+# Release artifacts and local build cache
+/dist/
+/.cache/
+
+# Local configuration may contain a private Esplora URL
+/bitcoin-pq-exposure.yaml
 
 # Editor/IDE
 # .idea/

@@ -1,0 +1,50 @@
+version: 2
+project_name: bitcoin-pq-exposure
+
+builds:
+  - id: bitcoin-pq-exposure
+    main: .
+    binary: bitcoin-pq-exposure
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{.Version}} -X main.commit={{.Commit}} -X main.date={{.CommitDate}}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+
+archives:
+  - id: default
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+# One SPDX JSON document per platform archive. GoReleaser uploads these to the
+# same GitHub release and includes them in checksums.txt for attestation.
+sboms:
+  - artifacts: archive
+    documents:
+      - "${artifact}.spdx.json"
+    args: ["$artifact", "--output", "spdx-json=$document", "--enrich", "all"]
+
+changelog:
+  use: git
+
+release:
+  name_template: "{{ .ProjectName }} {{ .Version }}"

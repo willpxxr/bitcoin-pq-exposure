@@ -1,0 +1,23 @@
+# Copy to bitcoin-pq-exposure.yaml or pass with --config.
+network: mainnet
+output: table
+progress: true
+timeout: 60s
+resume-cache: .cache/esplora-responses.json
+# Unit for the utxos subcommand's value column: btc or sats.
+value-unit: btc
+
+# Optional for utxos, required for xpub. Use your own Esplora instance where
+# possible: every requested address and its wallet linkage is disclosed to it.
+# esplora-url: http://127.0.0.1:3002
+
+# Each configured xpub declares its own script type, allowing mixed wallet types.
+# xpubs:
+#   - xpub: "xpub..."
+#     address-type: p2wpkh
+#   - xpub: "xpub..."
+#     address-type: p2tr
+
+# For positional xpub arguments, the shared --address-type flag is used instead.
+# gap-limit: 20
+# max-index: 1000
