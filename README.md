@@ -127,13 +127,63 @@ Tagged `v*` releases build static binaries for Linux, macOS, and Windows on amd6
 
 Every job runs Harden-Runner with a blocking egress policy and a minimal per-workflow network allowlist. Dependencies are locked in `.github/workflows/actions.lock`; dependency pull requests are handled by Dependabot.
 
-GitHub Actions creates an OIDC-based build-provenance attestation for every artifact listed in `checksums.txt`; no long-lived signing key is required. After downloading an archive and its checksum file, verify them with:
+GitHub Actions creates an OIDC-based build-provenance attestation for every artifact listed in `checksums.txt`; no long-lived signing key is required.
+
+### Download and verify a release
+
+Install and authenticate the [GitHub CLI](https://cli.github.com/) before downloading a release. Choose the archive for your platform:
+
+| Platform | `OS` | `ARCH` | Archive suffix |
+| --- | --- | --- | --- |
+| macOS | `darwin` | `arm64` or `amd64` | `.tar.gz` |
+| Linux | `linux` | `arm64` or `amd64` | `.tar.gz` |
+| Windows | `windows` | `arm64` or `amd64` | `.zip` |
+
+For example, this downloads the macOS Apple Silicon release into a new directory. Replace `VERSION`, `OS`, `ARCH`, and the archive extension for another release or platform:
 
 ```sh
-# Run in the directory containing the downloaded archive and checksums.txt.
-shasum -a 256 -c <(grep 'bitcoin-pq-exposure_VERSION_OS_ARCH.tar.gz$' checksums.txt)
-gh attestation verify bitcoin-pq-exposure_VERSION_OS_ARCH.tar.gz \
-  --repo willpxxr/bitcoin-pq-exposure
+VERSION=0.1.3
+OS=darwin
+ARCH=arm64
+ARCHIVE="bitcoin-pq-exposure_${VERSION}_${OS}_${ARCH}.tar.gz"
+DOWNLOAD_DIR="bitcoin-pq-exposure-${VERSION}-${OS}-${ARCH}"
+
+gh release download "v${VERSION}" \
+  --repo willpxxr/bitcoin-pq-exposure \
+  --pattern "$ARCHIVE" \
+  --pattern "checksums.txt" \
+  --dir "$DOWNLOAD_DIR"
+cd "$DOWNLOAD_DIR"
+```
+
+Check the archive against its SHA-256 entry **before extracting or running it**:
+
+```sh
+# macOS
+grep -F "  ${ARCHIVE}" checksums.txt | shasum -a 256 -c -
+
+# Linux uses this instead:
+# grep -F "  ${ARCHIVE}" checksums.txt | sha256sum -c -
+```
+
+Then verify that the exact archive digest was attested by this repository's release workflow for the expected tag:
+
+```sh
+gh attestation verify "$ARCHIVE" \
+  --repo willpxxr/bitcoin-pq-exposure \
+  --signer-workflow "willpxxr/bitcoin-pq-exposure/.github/workflows/release.yml@refs/tags/v${VERSION}"
+```
+
+The attestation check cryptographically verifies the build provenance and ensures that the local archive matches the attested digest. It verifies the **archive**, not a separately extracted executable. Once both checks pass, extract it and check that the binary runs:
+
+```sh
+# macOS/Linux
+tar -xzf "$ARCHIVE"
+./bitcoin-pq-exposure --version
+
+# Windows PowerShell, after setting $archive to the .zip filename:
+# Expand-Archive -Path $archive -DestinationPath extracted
+# .\extracted\bitcoin-pq-exposure.exe --version
 ```
 
 Inspect an SBOM with any SPDX-compatible tool. The SBOMs describe dependencies found in each packaged binary.
