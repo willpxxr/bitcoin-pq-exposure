@@ -16,7 +16,8 @@ jobs:
       - name: Harden Runner
         uses: step-security/harden-runner@v2.24.0
         with:
-          egress-policy: block
+          # Temporary one-run discovery; restore block after reviewing egress.
+          egress-policy: audit
           allowed-endpoints: >
             api.github.com:443
             api.stepsecurity.io:443
@@ -25,6 +26,7 @@ jobs:
             fulcio.sigstore.dev:443
             github.com:443
             go.dev:443
+            goreleaser.com:443
             objects.githubusercontent.com:443
             proxy.golang.org:443
             raw.githubusercontent.com:443
