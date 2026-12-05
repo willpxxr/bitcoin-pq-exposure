@@ -70,7 +70,17 @@ Esplora-derived `value` fields are retained as exported (satoshis), while aggreg
 
 ### Privacy
 
-The xpub itself is parsed locally and is **not** sent to Esplora. However, every queried address is disclosed to the configured server, which can link the addresses as one wallet. Prefer your own trusted Esplora instance over a public API. Network access is opt-in through `esplora-url`; there is no public default endpoint and no telemetry in the CLI. Requests receiving HTTP 429 or temporary 5xx responses are retried with bounded exponential backoff; an Esplora `Retry-After` header takes precedence. If the server remains rate-limited, the command fails rather than reporting incomplete history.
+The xpub itself is parsed locally and is **not** sent to Esplora. However, every queried address is disclosed to the configured server, which can link the addresses as one wallet. Prefer your own trusted Esplora instance over a public API. Network access is opt-in through `esplora-url` or an ordered `esplora-urls` failover pool; there is no public default endpoint and no telemetry in the CLI. If both are set, `esplora-url` is the primary provider and `esplora-urls` are fallbacks. Requests receiving transport errors, HTTP 429, or temporary 5xx responses are retried with bounded exponential backoff and move to the next provider; successful providers remain active. Each request shares one retry budget across the pool, and the command fails only if the pool cannot complete the request. Cache entries are isolated by provider, so switching providers never serves one provider's chain data as another's. Endpoints are deduplicated. Be aware that retries can disclose the same address lookup to multiple providers.
+
+Example:
+
+```yaml
+esplora-urls:
+  - https://blockstream.info/api
+  - https://mempool.space/api
+```
+
+An Esplora `Retry-After` header takes precedence over backoff timing. Progress messages report endpoint changes on stderr.
 
 Successful responses are cached locally so restarting a failed scan skips completed requests and retries only failed/future ones. Address `/txs` and `/utxo` snapshots are reused for **15 minutes** because new spends change their meaning; confirmed `/txs/chain/...` history pages remain cached indefinitely for future scans. Completing a scan removes recent snapshots while preserving confirmed-chain history. Resuming reuses a recent snapshot, so it can miss transactions seen by Esplora during the 15-minute window. Clear the file after a deep reorg or when changing cache providers. The cache contains derived addresses and transaction data (never xpubs), is written with `0600` permissions under the gitignored `.cache` directory, and can be disabled with `--resume-cache=` or `resume-cache: ""`.
 

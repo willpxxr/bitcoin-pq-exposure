@@ -28,7 +28,7 @@ func NewRootCommand(version, commit, date string) *cobra.Command {
 
 This is a long-exposure audit, not a claim that any current output type is fully
 post-quantum. Hash-hidden keys become exposed when spent. Blockchain queries are
-only made when --esplora-url is explicitly configured.`,
+only made when esplora-url or esplora-urls is explicitly configured.`,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error {
 			if configFile != "" {
 				v.SetConfigFile(configFile)
@@ -64,6 +64,14 @@ only made when --esplora-url is explicitly configured.`,
 
 	root.AddCommand(newUTXOsCommand(v), newXPubCommand(v))
 	return root
+}
+
+func configuredEsploraURLs(v *viper.Viper) []string {
+	urls := make([]string, 0)
+	if primary := v.GetString("esplora-url"); primary != "" {
+		urls = append(urls, primary)
+	}
+	return append(urls, v.GetStringSlice("esplora-urls")...)
 }
 
 func bindFlags(v *viper.Viper, flags *pflag.FlagSet, names ...string) {

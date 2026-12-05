@@ -33,6 +33,10 @@ func (p scanProgress) Retry(wait time.Duration, attempt int) {
 	fmt.Fprintf(p.writer, "  retrying after %s (attempt %d)\n", wait.Round(time.Second), attempt)
 }
 
+func (p scanProgress) Endpoint(host string) {
+	fmt.Fprintf(p.writer, "  switching Esplora endpoint: %s\n", host)
+}
+
 func (p scanProgress) WalletDone(wallet, results int) {
 	fmt.Fprintf(p.writer, "wallet %d/%d: complete (%d UTXOs)\n", wallet, p.wallets, results)
 }

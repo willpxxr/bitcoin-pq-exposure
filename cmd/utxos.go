@@ -18,7 +18,7 @@ func newUTXOsCommand(v *viper.Viper) *cobra.Command {
 		Short: "Classify UTXOs from a CSV or JSON export",
 		Long: `Classify UTXOs from CSV or JSON. Use "-" to read standard input.
 
-Without --esplora-url, P2PK, bare multisig, and Taproot are still identified,
+Without an Esplora URL, P2PK, bare multisig, and Taproot are still identified,
 but hashed script types are unknown because previous spends cannot be checked.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -45,8 +45,8 @@ but hashed script types are unknown because previous spends cannot be checked.`,
 			}
 
 			var client *audit.EsploraClient
-			if rawURL := v.GetString("esplora-url"); rawURL != "" {
-				client, err = audit.NewEsploraClient(rawURL, v.GetDuration("timeout"))
+			if rawURLs := configuredEsploraURLs(v); len(rawURLs) > 0 {
+				client, err = audit.NewEsploraPool(rawURLs, v.GetDuration("timeout"))
 				if err != nil {
 					return err
 				}

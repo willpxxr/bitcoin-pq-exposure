@@ -10,6 +10,11 @@ value-unit: btc
 # Optional for utxos, required for xpub. Use your own Esplora instance where
 # possible: every requested address and its wallet linkage is disclosed to it.
 # esplora-url: http://127.0.0.1:3002
+# Ordered failover pool (optional). esplora-url remains the first provider.
+# esplora-urls:
+#   - http://127.0.0.1:3002
+#   - https://blockstream.info/api
+#   - https://mempool.space/api
 
 # Each configured xpub declares its own script type, allowing mixed wallet types.
 # xpubs:

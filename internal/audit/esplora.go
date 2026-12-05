@@ -6,10 +6,8 @@ package audit
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -25,25 +23,47 @@ type History struct {
 
 type EsploraClient struct {
 	baseURL        string
+	baseURLs       []string
+	endpointIndex  int
 	http           *http.Client
 	history        map[string]History
 	maxAttempts    int
 	retryBaseDelay time.Duration
 	sleep          func(context.Context, time.Duration) error
 	onRetry        func(time.Duration, int)
+	onFailover     func(string, string)
 	resume         *ResumeCache
 }
 
 func NewEsploraClient(rawURL string, timeout time.Duration) (*EsploraClient, error) {
-	parsed, err := url.Parse(strings.TrimRight(rawURL, "/"))
-	if err != nil {
-		return nil, fmt.Errorf("parse Esplora URL: %w", err)
+	return NewEsploraPool([]string{rawURL}, timeout)
+}
+
+// NewEsploraPool constructs an ordered failover pool. Each logical request has
+// one shared attempt budget across all endpoints rather than per-host retries.
+func NewEsploraPool(rawURLs []string, timeout time.Duration) (*EsploraClient, error) {
+	seen := make(map[string]bool)
+	pool := make([]string, 0, len(rawURLs))
+	for _, rawURL := range rawURLs {
+		baseURL := strings.TrimRight(strings.TrimSpace(rawURL), "/")
+		parsed, err := url.Parse(baseURL)
+		if err != nil {
+			return nil, fmt.Errorf("parse Esplora URL: %w", err)
+		}
+		if (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			return nil, fmt.Errorf("Esplora URL must be an absolute http(s) URL")
+		}
+		if !seen[baseURL] {
+			pool = append(pool, baseURL)
+			seen[baseURL] = true
+		}
 	}
-	if (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		return nil, fmt.Errorf("Esplora URL must be an absolute http(s) URL")
+	if len(pool) == 0 {
+		return nil, fmt.Errorf("at least one Esplora URL is required")
 	}
 	return &EsploraClient{
-		baseURL:        strings.TrimRight(rawURL, "/"),
+		baseURL:        pool[0],
+		baseURLs:       pool,
 		http:           &http.Client{Timeout: timeout},
 		history:        make(map[string]History),
 		maxAttempts:    7,
@@ -56,6 +76,29 @@ func NewEsploraClient(rawURL string, timeout time.Duration) (*EsploraClient, err
 // and delay are supplied for progress reporting.
 func (c *EsploraClient) OnRetry(callback func(time.Duration, int)) {
 	c.onRetry = callback
+}
+
+// OnFailover registers a callback receiving the previous and next hosts when
+// the active endpoint changes. It never includes wallet addresses or URL query parameters.
+func (c *EsploraClient) OnFailover(callback func(from, to string)) {
+	c.onFailover = callback
+}
+
+func endpointHost(baseURL string) string {
+	parsed, err := url.Parse(baseURL)
+	if err != nil {
+		return ""
+	}
+	return parsed.Host
+}
+
+func (c *EsploraClient) failover() {
+	from := c.baseURL
+	c.endpointIndex = (c.endpointIndex + 1) % len(c.baseURLs)
+	c.baseURL = c.baseURLs[c.endpointIndex]
+	if c.onFailover != nil {
+		c.onFailover(endpointHost(from), endpointHost(c.baseURL))
+	}
 }
 
 type esploraTransaction struct {
@@ -171,15 +214,15 @@ func (c *EsploraClient) CompleteResumeCache() error {
 }
 
 func (c *EsploraClient) getJSON(ctx context.Context, path string, target any) error {
-	if c.resume != nil {
-		if response, ok := c.resume.Get(c.baseURL+path, responseMaxAge(path)); ok {
-			if err := json.Unmarshal(response, target); err != nil {
-				return fmt.Errorf("decode cached Esplora response for %s: %w", path, err)
-			}
-			return nil
-		}
-	}
 	for attempt := 0; attempt < c.maxAttempts; attempt++ {
+		if c.resume != nil {
+			if response, ok := c.resume.Get(c.baseURL+path, responseMaxAge(path)); ok {
+				if err := json.Unmarshal(response, target); err != nil {
+					return fmt.Errorf("decode cached Esplora response for %s: %w", path, err)
+				}
+				return nil
+			}
+		}
 		wait, retryable, err := c.getJSONOnce(ctx, path, target)
 		if err == nil {
 			return nil
@@ -195,6 +238,9 @@ func (c *EsploraClient) getJSON(ctx context.Context, path string, target any) er
 			if wait > 30*time.Second {
 				wait = 30 * time.Second
 			}
+		}
+		if len(c.baseURLs) > 1 {
+			c.failover()
 		}
 		if c.onRetry != nil {
 			c.onRetry(wait, attempt+2)
@@ -213,8 +259,7 @@ func (c *EsploraClient) getJSONOnce(ctx context.Context, path string, target any
 	}
 	response, err := c.http.Do(req)
 	if err != nil {
-		retryable := ctx.Err() == nil && (errors.Is(err, context.DeadlineExceeded) || isTimeout(err))
-		return 0, retryable, fmt.Errorf("query Esplora: %w", err)
+		return 0, ctx.Err() == nil, fmt.Errorf("query Esplora: %w", err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
@@ -251,11 +296,6 @@ func responseMaxAge(path string) time.Duration {
 		return 0
 	}
 	return recentResponseMaxAge
-}
-
-func isTimeout(err error) bool {
-	var netErr net.Error
-	return errors.As(err, &netErr) && netErr.Timeout()
 }
 
 func retryAfter(response *http.Response) time.Duration {

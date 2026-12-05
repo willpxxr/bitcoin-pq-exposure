@@ -51,8 +51,8 @@ func newXPubCommand(v *viper.Viper) *cobra.Command {
 stopping after the gap limit of unused addresses on each branch. All xpubs in an
 invocation share the selected network; results identify wallets by argument or
 configuration order (1, 2, ...). Positional xpubs share --address-type, while
-configured xpubs each declare their own address-type. An Esplora URL is required
-because an xpub alone contains no blockchain history. Only xpub/tpub keys are
+configured xpubs each declare their own address-type. At least one Esplora URL is
+required because an xpub alone contains no blockchain history. Only xpub/tpub keys are
 accepted. Supply xpubs as arguments or as an ordered "xpubs" list in Viper
 configuration.`,
 		Args: cobra.MinimumNArgs(0),
@@ -64,9 +64,9 @@ configuration.`,
 			if err := validateOutput(v.GetString("output")); err != nil {
 				return err
 			}
-			rawURL := v.GetString("esplora-url")
-			if rawURL == "" {
-				return fmt.Errorf("xpub scans require --esplora-url (prefer your own server for privacy)")
+			rawURLs := configuredEsploraURLs(v)
+			if len(rawURLs) == 0 {
+				return fmt.Errorf("xpub scans require --esplora-url or esplora-urls config (prefer your own server for privacy)")
 			}
 			if v.GetUint32("gap-limit") == 0 {
 				return fmt.Errorf("gap-limit must be greater than zero")
@@ -78,7 +78,7 @@ configuration.`,
 			if err != nil {
 				return err
 			}
-			client, err := audit.NewEsploraClient(rawURL, v.GetDuration("timeout"))
+			client, err := audit.NewEsploraPool(rawURLs, v.GetDuration("timeout"))
 			if err != nil {
 				return err
 			}
@@ -90,6 +90,7 @@ configuration.`,
 
 			progress := newScanProgress(cmd.ErrOrStderr(), v.GetBool("progress"), len(wallets))
 			client.OnRetry(progress.Retry)
+			client.OnFailover(func(_, to string) { progress.Endpoint(to) })
 
 			results := make([]audit.Result, 0)
 			for wallet, configured := range wallets {
